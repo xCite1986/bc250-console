@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+source /etc/bc250/bc250.conf
+HW=$(ls -d /sys/class/drm/card*/device/hwmon/hwmon* | head -1)
+echo "=== BC-250 Konsole ==="
+echo "IP:          $(ip -4 -br a | awk '$1!="lo"{print $3}' | paste -sd' ')"
+echo "Netzprofil:  $(basename "$(readlink /etc/systemd/network/10-bc250.network)" .network)"
+echo "Kernel:      $(uname -r)"
+echo "CPU-Threads: $(nproc)"
+echo "GPU-CUs:     $(dmesg 2>/dev/null | grep -Eo 'active_cu_number[^0-9]*[0-9]+' | grep -Eo '[0-9]+$' | tail -1 || echo '?')"
+echo "GPU-Temp:    $(( $(cat "$HW/temp1_input") / 1000 )) °C"
+echo "OC-Modus:    $(cat /etc/bc250/oc-mode 2>/dev/null || echo "$OC_MODE_DEFAULT")"
+echo "Governor:    $(systemctl is-active "$GOVERNOR_SERVICE")"
+echo "Speicher:    $(df -h --output=avail "$GAMES_ROOT" | tail -1 | tr -d ' ') frei"
+echo "Controller:  $(bluetoothctl devices Connected 2>/dev/null | cut -d' ' -f3- | paste -sd', ' || echo '-')"
+echo; echo "--- Letzte Meldungen ---"; tail -8 /run/bc250/status 2>/dev/null

@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# bc250-cu-set <24|36|40>
+# Einziger Ort, an dem die CU-Konfiguration geschrieben wird. Nur geprüfte Presets.
+#   24 = Werkszustand (CC/SPI unverändert)
+#   36 = PS5-Layout: Maske 0x1f,0x0f,0x1f,0x0f (je SE: SH0 5 WGP, SH1 4 WGP)
+#        → bei Project Ariel stabil getestet (SMU ok, Health PASS bei 1000/2000 MHz)
+#   40 = alle WGPs (duggasco, bc250_cc_write_mode=3)
+# Jede Änderung startet einen "Probelauf": bc250-cu-guard prüft beim nächsten Boot,
+# ob die SMU antwortet, und fällt sonst automatisch auf 24 zurück.
+set -euo pipefail
+source /etc/bc250/bc250.conf
+MODE=${1:?24|36|40}
+CONF=/etc/modprobe.d/bc250-cu.conf
+STATE=/var/lib/bc250-setup; mkdir -p "$STATE"
+
+case $MODE in
+  24) LINES="options amdgpu bc250_cc_write_mode=0" ;;
+  36) # TODO(Claude Code): disable_cu-Syntax im duggasco-Patch prüfen (Liste mit Komma?).
+      # Ziel: WGP 4 in SE0.SH1 und SE1.SH1 aus → 36 CU.
+      LINES="options amdgpu bc250_cc_write_mode=3 disable_cu=0.1.4,1.1.4" ;;
+  40) LINES="options amdgpu bc250_cc_write_mode=3" ;;
+  *)  echo "Nur 24, 36 oder 40 erlaubt" >&2; exit 2 ;;
+esac
+
+if [[ $MODE != 24 && -n ${DISABLE_CU:-} ]]; then
+  if [[ ${CU_CUSTOM_OK:-0} == 1 ]]; then
+    [[ $DISABLE_CU =~ ^[01]\.[01]\.[0-4](,[01]\.[01]\.[0-4])*$ ]] \
+      || { echo "DISABLE_CU ungültig: $DISABLE_CU (Format SE.SH.WGP, SE/SH 0-1, WGP 0-4)" >&2; exit 2; }
+    # Regel: jede Shader-Array-Zeile behält mindestens 1 WGP
+    for row in 0.0 0.1 1.0 1.1; do
+      n=$(tr ',' '\n' <<<"$DISABLE_CU" | grep -c "^$row\." || true)
+      (( n <= 4 )) || { echo "Zeile $row wäre leer – abgelehnt" >&2; exit 2; }
+    done
+    [[ $MODE == 36 ]] && { echo "Eigene Maske nur mit Modus 40 kombinierbar" >&2; exit 2; }
+    LINES="$LINES disable_cu=$DISABLE_CU"
+  else
+    echo "DISABLE_CU gesetzt, aber CU_CUSTOM_OK=0 – ignoriert" >&2
+  fi
+fi
+
+PREV=$(cat "$STATE/cu-mode" 2>/dev/null || echo 24)
+echo "# geschrieben von bc250-cu-set $(date -Is)" > "$CONF"
+echo "$LINES" >> "$CONF"
+sed -i '/bc250_cc_write_mode\|disable_cu/d' /etc/modprobe.d/bc250.conf 2>/dev/null || true
+echo "$MODE" > "$STATE/cu-mode"
+[[ $MODE != 24 ]] && echo "$MODE $PREV" > "$STATE/cu-trial" || rm -f "$STATE/cu-trial"
+mkinitcpio -P >/dev/null
+logger -t bc250-cu "CU-Modus $MODE gesetzt (vorher $PREV), Probelauf beim nächsten Boot"
+echo "CU-Modus $MODE gesetzt – wirkt nach Neustart (Probelauf mit Auto-Rückfall)"

@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# ES-DE liest Spiele beim Start ein → ES-DE neu starten, aber nur wenn kein Spiel läuft.
+# Die Session-Schleife in ~/.bash_profile startet ES-DE sofort wieder.
+STATUS=/run/bc250/status; mkdir -p /run/bc250
+EMUS='kyty_emulator|shadps4|Shadps4|eden|Eden|eglantine|xemu|xenia|rpcs3|pcsx2'
+if pgrep -f "$EMUS" >/dev/null; then
+  echo "$(date +%H:%M:%S) Spiel läuft – Bibliothek wird nach Spielende aktualisiert" >> "$STATUS"
+  touch /run/bc250/rescan-pending
+  exit 0
+fi
+rm -f /run/bc250/rescan-pending
+pkill -x es-de 2>/dev/null || pkill -f 'ES-DE.*AppImage' 2>/dev/null || true
+echo "$(date +%H:%M:%S) Bibliothek aktualisiert" >> "$STATUS"

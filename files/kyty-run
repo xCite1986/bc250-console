@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# kyty-run <Spielordner>  – wird von ES-DE aufgerufen.
+GAME="$1"
+LOG="$HOME/.local/state/kyty/$(basename "$GAME").log"
+mkdir -p "$(dirname "$LOG")"
+
+cleanup() {
+  sudo /usr/local/bin/bc250-oc menu
+  [[ -f /run/bc250/rescan-pending ]] && /usr/local/bin/bc250-rescan
+}
+trap cleanup EXIT
+
+sudo /usr/local/bin/bc250-oc game
+{
+  echo "=== $(date -Is) start $GAME"
+  sudo /usr/local/bin/bc250-oc status | head -1
+} >> "$LOG"
+
+kyty_emulator --game "$GAME" >> "$LOG" 2>&1 &
+PID=$!
+/usr/local/bin/bc250-watchdog "$PID" &
+wait "$PID"
+echo "=== $(date -Is) exit $?" >> "$LOG"

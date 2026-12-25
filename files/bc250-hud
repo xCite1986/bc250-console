@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# bc250-hud <aus|kompakt|voll> – Leistungsanzeige über gamescope --mangoapp.
+# Funktioniert API-unabhängig (auch für Kyty Native, das an Vulkan vorbei rendert),
+# weil mangoapp die Daten von gamescope bekommt, nicht aus dem Spiel.
+set -euo pipefail
+MODE=${1:?aus|kompakt|voll}
+CFG=$HOME/.config/MangoHud/MangoHud.conf
+mkdir -p "$(dirname "$CFG")" "$HOME/.config/bc250"
+
+common='legacy_layout=false
+position=top-left
+round_corners=8
+background_alpha=0.45
+font_size=22
+text_outline
+toggle_hud=Shift_R+F12'
+
+case $MODE in
+  aus)     printf '%s\nno_display\n' "$common" > "$CFG" ;;
+  kompakt) printf '%s\nhorizontal\nhud_compact\nfps\nframetime\ngpu_temp\ngpu_core_clock\n' "$common" > "$CFG" ;;
+  voll)    cat > "$CFG" <<EOF
+$common
+fps
+frametime
+frame_timing
+gpu_stats
+gpu_temp
+gpu_core_clock
+gpu_power
+gpu_load_change
+cpu_stats
+cpu_temp
+cpu_load_change
+core_load
+ram
+vram
+fps_limit_method=late
+EOF
+  ;;
+  *) echo "aus|kompakt|voll" >&2; exit 2 ;;
+esac
+echo "$MODE" > "$HOME/.config/bc250/hud"
+
+# mangoapp liest die Config beim Start → mangoapp neu starten (gamescope startet es nicht neu,
+# daher direkt im Hintergrund nachstarten).
+# TODO(Claude Code): prüfen, ob mangoapp Config-Änderungen live übernimmt; dann entfällt das.
+if pgrep -x mangoapp >/dev/null; then
+  pkill -x mangoapp; sleep 0.5
+  (MANGOHUD_CONFIGFILE=$CFG setsid mangoapp >/dev/null 2>&1 &)
+fi
+echo "Leistungsanzeige: $MODE"

@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Verarbeitet den Eingangsordner (über systemd-Path-Unit ausgelöst).
+#   <Name>.ps5/   → nach $GAMES_DIR verschieben (sobald Kopie fertig)
+#   *.pkg         → mit $PKG_EXTRACT_CMD nach <Name>.ps5 entpacken
+set -uo pipefail
+source /etc/bc250/bc250.conf
+STATUS=/run/bc250/status; mkdir -p /run/bc250 "$INBOX_DIR/fertig" "$INBOX_DIR/fehler"
+say() { echo "$(date +%H:%M:%S) $*" >> "$STATUS"; logger -t bc250-inbox "$*"; }
+
+stable() {  # Kopiervorgang abgeschlossen? (30 s keine Änderung)
+  local a b; a=$(du -sb "$1" 2>/dev/null | cut -f1); sleep 30
+  b=$(du -sb "$1" 2>/dev/null | cut -f1); [[ $a == "$b" ]]
+}
+
+CHANGED=0
+shopt -s nullglob nocaseglob
+for d in "$INBOX_DIR"/*.ps5; do
+  [[ -d $d ]] || continue
+  stable "$d" || continue
+  name=$(basename "$d")
+  [[ -e $GAMES_DIR/$name ]] && { say "Existiert schon: $name"; mv "$d" "$INBOX_DIR/fehler/"; continue; }
+  mv "$d" "$GAMES_DIR/" && say "Übernommen: $name" && CHANGED=1
+done
+
+for f in "$INBOX_DIR"/*.pkg; do
+  stable "$f" || continue
+  base=$(basename "${f%.*}")
+  if [[ -z $PKG_EXTRACT_CMD ]]; then
+    say "Entpacker nicht konfiguriert – $base.pkg bleibt im Eingang"; continue
+  fi
+  out="$GAMES_DIR/$base.ps5"
+  FREE=$(df --output=avail -B1 "$GAMES_DIR" | tail -1); NEED=$(( $(stat -c %s "$f") * 2 ))
+  (( FREE > NEED )) || { say "Zu wenig Platz für $base"; continue; }
+  say "Entpacke $base …"
+  cmd=${PKG_EXTRACT_CMD//%IN%/\"$f\"}; cmd=${cmd//%OUT%/\"$out\"}
+  if bash -c "$cmd" >> "/var/log/bc250-inbox.log" 2>&1 && [[ -d $out ]]; then
+    chown -R "$CONSOLE_USER": "$out"; mv "$f" "$INBOX_DIR/fertig/"
+    say "Fertig: $base"; CHANGED=1
+  else
+    rm -rf "$out"; mv "$f" "$INBOX_DIR/fehler/"; say "FEHLER beim Entpacken: $base"
+  fi
+done
+(( CHANGED )) && /usr/local/bin/bc250-rescan
+exit 0

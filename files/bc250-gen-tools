@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# bc250-gen-tools <entries.tsv> <zielordner> <gamelist.xml>
+# Erzeugt die Einträge des ES-DE-Systems "Einstellungen" samt Hilfetexten (gamelist <desc>).
+set -euo pipefail
+TSV=$1; OUT=$2; GL=$3
+mkdir -p "$OUT" "$(dirname "$GL")"
+rm -f "$OUT"/*.sh
+xml() { sed -e 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g; s/"/\&quot;/g'; }
+{
+  echo '<?xml version="1.0"?>'
+  echo '<gameList>'
+  while IFS=$'\t' read -r name cmd help; do
+    [[ -z $name || $name == \#* ]] && continue
+    printf '#!/usr/bin/env bash\n%s\n' "$cmd" > "$OUT/$name.sh"; chmod 755 "$OUT/$name.sh"
+    echo "  <game>"
+    echo "    <path>./$(xml <<<"$name").sh</path>"
+    echo "    <name>$(xml <<<"$name")</name>"
+    echo "    <desc>$(xml <<<"$help")</desc>"
+    echo "  </game>"
+  done < "$TSV"
+  echo '</gameList>'
+} > "$GL"
+echo "$(ls "$OUT" | wc -l) Einträge erzeugt"

@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# bc250-fps-limit <0|30|40|60> [--apply-only]
+# Bildratenbegrenzer über gamescope (X-Root-Property GAMESCOPE_FPS_LIMIT – derselbe
+# Mechanismus, den der Steam-Deck-Regler nutzt). Wirkt für alle Spiele, auch Kyty.
+# Ohne Argument / mit --apply-only: gespeicherten Wert anwenden (für kyty-run).
+# TODO(Claude Code): Property-Namen gegen die installierte gamescope-Version prüfen.
+set -uo pipefail
+STATE=$HOME/.config/bc250/fps-limit; mkdir -p "$(dirname "$STATE")"
+source /etc/bc250/bc250.conf 2>/dev/null || true
+
+if [[ ${1:-} =~ ^(0|30|40|60)$ ]]; then
+  echo "$1" > "$STATE"
+elif [[ -n ${1:-} && ${1:-} != --apply-only ]]; then
+  echo "0|30|40|60" >&2; exit 2
+fi
+VAL=$(cat "$STATE" 2>/dev/null || echo "${FPS_LIMIT_DEFAULT:-0}")
+
+# gamescope stellt seinen Xwayland-Server auf $DISPLAY bereit (im Menü und im Spiel gesetzt)
+if [[ -z ${DISPLAY:-} ]]; then
+  for x in /tmp/.X11-unix/X*; do DISPLAY=":${x##*X}"; break; done; export DISPLAY
+fi
+if (( VAL == 0 )); then
+  xprop -root -remove GAMESCOPE_FPS_LIMIT 2>/dev/null
+  echo "Bildratenbegrenzer: aus"
+else
+  xprop -root -f GAMESCOPE_FPS_LIMIT 32c -set GAMESCOPE_FPS_LIMIT "$VAL"
+  echo "Bildratenbegrenzer: $VAL fps"
+fi

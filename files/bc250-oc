@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# bc250-oc game|menu|dry-run|status
+#   game    : Governor stoppen, Profil nach aktueller GPU-Temp setzen
+#   menu    : manuelle Werte zurücksetzen, Governor starten
+set -euo pipefail
+source /etc/bc250/bc250.conf
+
+DEV=""
+for d in /sys/class/drm/card*/device; do [[ -f $d/pp_od_clk_voltage ]] && { DEV=$d; break; }; done
+[[ -n $DEV ]] || { echo "Kein OD-fähiges amdgpu (ppfeaturemask?)" >&2; exit 1; }
+HW=$(ls -d "$DEV"/hwmon/hwmon* | head -1)
+TEMP=$(( $(cat "$HW/temp1_input") / 1000 ))
+
+MODE=$(cat /etc/bc250/oc-mode 2>/dev/null || echo "${OC_MODE_DEFAULT:-auto}")
+
+pick() {
+  local p max mhz mv
+  case $MODE in
+    quiet) echo "1500 900"; return ;;
+    max)   IFS=: read -r max mhz mv <<<"${OC_PROFILES[0]}"; echo "$mhz $mv"; return ;;
+  esac
+  for p in "${OC_PROFILES[@]}"; do
+    IFS=: read -r max mhz mv <<<"$p"
+    if (( TEMP < max )); then echo "$mhz $mv"; return; fi
+  done
+  echo "1500 900"
+}
+
+case "${1:-}" in
+  dry-run|status)
+    read -r MHZ MV < <(pick)
+    echo "Modus $MODE | GPU ${TEMP}°C -> ${MHZ} MHz @ ${MV} mV"
+    echo "Governor: $(systemctl is-active "$GOVERNOR_SERVICE" 2>/dev/null || true)"
+    cat "$DEV/pp_od_clk_voltage" ;;
+  game)
+    read -r MHZ MV < <(pick)
+    logger -t bc250-oc "game: ${TEMP}°C -> ${MHZ} MHz @ ${MV} mV"
+    systemctl stop "$GOVERNOR_SERVICE" 2>/dev/null || true
+    echo manual > "$DEV/power_dpm_force_performance_level"
+    # TODO(Claude Code): Syntax gegen cyan_skillfish_ppt.c / Governor-Quellcode verifizieren.
+    echo "s 1 $MHZ"      > "$DEV/pp_od_clk_voltage"
+    echo "vc 0 $MHZ $MV" > "$DEV/pp_od_clk_voltage"
+    echo "c"             > "$DEV/pp_od_clk_voltage" ;;
+  menu)
+    logger -t bc250-oc "menu: Governor an"
+    echo "r" > "$DEV/pp_od_clk_voltage" 2>/dev/null || true
+    echo auto > "$DEV/power_dpm_force_performance_level" 2>/dev/null || true
+    systemctl start "$GOVERNOR_SERVICE" 2>/dev/null || true ;;
+  *) echo "usage: bc250-oc game|menu|dry-run|status" >&2; exit 2 ;;
+esac

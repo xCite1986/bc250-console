@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# bc250-watchdog <PID>
+# Liest nur Sensoren (schreibt NICHT auf die GPU). Beendet das Spiel,
+# wenn EMERGENCY_TEMP länger als EMERGENCY_HOLD_S überschritten wird.
+source /etc/bc250/bc250.conf
+PID=$1; HOT=0
+HW=$(ls -d /sys/class/drm/card*/device/hwmon/hwmon* | head -1)
+while kill -0 "$PID" 2>/dev/null; do
+  T=$(( $(cat "$HW/temp1_input") / 1000 ))
+  if (( T >= EMERGENCY_TEMP )); then
+    HOT=$((HOT+1))
+    if (( HOT >= EMERGENCY_HOLD_S )); then
+      logger -t bc250-watchdog "Übertemperatur ${T}°C – beende Spiel $PID"
+      kill -TERM "$PID"; sleep 5; kill -KILL "$PID" 2>/dev/null
+      exit 1
+    fi
+  else
+    HOT=0
+  fi
+  sleep 1
+done

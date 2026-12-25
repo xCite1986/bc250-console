@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# bc250-admin <aktion> [arg] – einziger Root-Einstieg für Menü-Skripte & Webpanel.
+# Nur Whitelist-Aktionen. Aufruf per sudo (sudoers erlaubt nur dieses Binary).
+set -euo pipefail
+source /etc/bc250/bc250.conf
+STATUS=/run/bc250/status; mkdir -p /run/bc250
+say() { echo "$(date +%H:%M:%S) $*" | tee -a "$STATUS"; logger -t bc250-admin "$*"; }
+
+case "${1:-}" in
+  oc-mode)
+    [[ ${2:-} =~ ^(auto|quiet|max)$ ]] || { echo "auto|quiet|max"; exit 2; }
+    echo "$2" > /etc/bc250/oc-mode; say "OC-Modus: $2" ;;
+  cu-mode)
+    [[ ${2:-} =~ ^(24|36|40)$ ]] || { echo "24|36|40"; exit 2; }
+    pgrep -f 'kyty_emulator' >/dev/null && { say "Spiel läuft – CU-Wechsel abgelehnt"; exit 1; }
+    /usr/local/bin/bc250-cu-set "$2" | tee -a "$STATUS" ;;
+  kyty-update)
+    say "Kyty-Update startet"
+    bash /root/bc250-konsole/scripts/06-kyty.sh >>"$STATUS" 2>&1 && say "Kyty aktuell" || say "Kyty-Update FEHLER" ;;
+  bt-pair)      /usr/local/bin/bc250-bt-pair ;;
+  bt-forget)
+    bluetoothctl devices Paired | awk '{print $2}' | while read -r mac; do bluetoothctl remove "$mac"; done
+    say "Alle Bluetooth-Geräte entfernt" ;;
+  rescan)       /usr/local/bin/bc250-rescan ;;
+  reboot)       say "Neustart"; systemctl reboot ;;
+  poweroff)     say "Herunterfahren"; systemctl poweroff ;;
+  *) echo "Aktionen: oc-mode cu-mode kyty-update bt-pair bt-forget rescan reboot poweroff" >&2; exit 2 ;;
+esac

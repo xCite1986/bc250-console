@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# bc250-cu-guard – läuft bei jedem Boot (systemd). Prüft, ob die SMU nach dem
+# CU-Wechsel antwortet. Bekanntes Fehlerbild (Project Ariel, 2026-12-12):
+#   "SMU: I'm not done with your previous command" / "Set sclk failed!"
+#   pp_dpm_sclk-Lesen hängt. Warm-Reboot hilft NICHT – nur Strom trennen.
+# Bei Fehler: sofort auf 24 CU zurückschreiben, damit der nächste Kaltstart sicher ist.
+set -uo pipefail
+source /etc/bc250/bc250.conf
+STATE=/var/lib/bc250-setup
+STATUS=/run/bc250/status; mkdir -p /run/bc250
+say() { echo "$(date +%H:%M:%S) CU-Guard: $*" >> "$STATUS"; logger -t bc250-cu-guard "$*"; }
+
+smu_ok() {
+  dmesg | grep -qE "SMU: I'm not done|Set sclk failed|SMU is in hanged state" && return 1
+  local d; for d in /sys/class/drm/card*/device; do
+    [[ -f $d/pp_dpm_sclk ]] || continue
+    timeout 5 cat "$d/pp_dpm_sclk" >/dev/null 2>&1 || return 1
+  done
+  return 0
+}
+
+ACTIVE=$(dmesg | grep -Eo 'active_cu_number[^0-9]*[0-9]+' | grep -Eo '[0-9]+$' | tail -1)
+say "aktive CUs: ${ACTIVE:-?}"
+
+if ! smu_ok; then
+  say "SMU antwortet NICHT – Rückfall auf 24 CU. Bitte Strom trennen (Warm-Reboot reicht nicht)."
+  /usr/local/bin/bc250-cu-set 24 >/dev/null 2>&1
+  touch "$STATE/cu-failed"
+  exit 1
+fi
+
+if [[ -f $STATE/cu-trial ]]; then
+  sleep "$CU_GUARD_CONFIRM_S"
+  if smu_ok; then
+    say "Probelauf bestanden – CU-Modus $(cut -d' ' -f1 "$STATE/cu-trial") bestätigt"
+    rm -f "$STATE/cu-trial" "$STATE/cu-failed"
+  else
+    say "SMU-Fehler im Probelauf – Rückfall auf 24 CU. Bitte Strom trennen."
+    /usr/local/bin/bc250-cu-set 24 >/dev/null 2>&1
+    touch "$STATE/cu-failed"; exit 1
+  fi
+fi
+exit 0

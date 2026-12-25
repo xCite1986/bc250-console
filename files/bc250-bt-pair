@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Sucht 30 s nach Controllern im Kopplungsmodus, koppelt + vertraut + verbindet.
+# DualSense: PS + Create gedrückt halten bis Lichtleiste schnell blinkt.
+# Xbox: Kopplungstaste oben bis Logo schnell blinkt. Switch Pro: Sync-Taste.
+STATUS=/run/bc250/status; mkdir -p /run/bc250
+say() { echo "$(date +%H:%M:%S) $*" | tee -a "$STATUS"; }
+PATTERN='Wireless Controller|DualSense|DualShock|Xbox|Pro Controller|Joy-Con|8BitDo|Gamepad|Controller'
+
+rfkill unblock bluetooth 2>/dev/null || true
+bluetoothctl power on >/dev/null
+bluetoothctl agent NoInputNoOutput >/dev/null 2>&1 || true
+bluetoothctl default-agent >/dev/null 2>&1 || true
+say "Suche Controller (30 s) – jetzt Kopplungsmodus aktivieren"
+bluetoothctl --timeout 30 scan on >/dev/null 2>&1
+
+FOUND=0
+while read -r _ mac name; do
+  [[ $name =~ $PATTERN ]] || continue
+  bluetoothctl info "$mac" | grep -q "Paired: yes" && continue
+  say "Kopple: $name ($mac)"
+  if bluetoothctl --timeout 15 pair "$mac" >/dev/null 2>&1; then
+    bluetoothctl trust "$mac" >/dev/null
+    bluetoothctl --timeout 10 connect "$mac" >/dev/null 2>&1
+    say "OK: $name verbunden (verbindet sich künftig automatisch)"; FOUND=1
+  else
+    say "FEHLER beim Koppeln: $name"
+  fi
+done < <(bluetoothctl devices)
+(( FOUND )) || say "Kein neuer Controller gefunden"

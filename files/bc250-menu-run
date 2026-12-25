@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# bc250-menu-run <eintrag.sh> – von ES-DE (System "Einstellungen") aufgerufen.
+# Zeigt die Ausgabe vollbild in xterm, schließt nach Ende automatisch.
+ENTRY="$1"
+exec xterm -fullscreen -bg '#101418' -fg '#e6e6e6' -fa 'DejaVu Sans Mono' -fs 22 \
+  -title "BC-250" -e bash -c "bash '$ENTRY'; echo; echo 'Zurück in 6 s …'; sleep 6"

@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# bc250-usb-import <device>  (via udev → systemd-Unit bc250-usb-import@<dev>.service)
+# Erwartet auf dem Stick:  SPIELE/<system>/…   z.B. SPIELE/ps5/GTA V.ps5/, SPIELE/switch/x.nsp
+#                          EINGANG/*.pkg       → landet im Eingangsordner
+#                          BIOS/…              → landet in $BIOS_DIR
+set -uo pipefail
+source /etc/bc250/bc250.conf
+DEV=/dev/$1; MNT=/run/bc250/usb-$1; STATUS=/run/bc250/status
+mkdir -p /run/bc250 "$MNT"
+say() { echo "$(date +%H:%M:%S) USB: $*" >> "$STATUS"; logger -t bc250-usb "$*"; }
+
+mount -o ro "$DEV" "$MNT" 2>/dev/null || { say "$1 nicht lesbar"; rmdir "$MNT"; exit 0; }
+trap 'umount "$MNT"; rmdir "$MNT"' EXIT
+
+DID=0
+if [[ -d $MNT/SPIELE ]]; then
+  say "Kopiere Spiele von $1 …"
+  rsync -a --info=stats1 --ignore-existing "$MNT/SPIELE/" "$GAMES_ROOT/" >>/var/log/bc250-usb.log 2>&1 \
+    && { say "Spiele kopiert"; DID=1; } || say "FEHLER beim Kopieren der Spiele"
+fi
+[[ -d $MNT/EINGANG ]] && rsync -a --ignore-existing "$MNT/EINGANG/" "$INBOX_DIR/" && say "Eingang befüllt"
+[[ -d $MNT/BIOS    ]] && rsync -a "$MNT/BIOS/" "$BIOS_DIR/" && say "BIOS/Firmware übernommen"
+chown -R "$CONSOLE_USER": "$GAMES_ROOT" "$INBOX_DIR" "$BIOS_DIR"
+sync
+say "Fertig – Stick kann entfernt werden"
+(( DID )) && /usr/local/bin/bc250-rescan
+exit 0

@@ -1,0 +1,81 @@
+# =====================================================================
+# BC-250 Konsole – zentrale Konfiguration
+# Wird von allen Skripten über scripts/lib.sh eingelesen.
+# Werte mit <...> MÜSSEN vor dem Setup gesetzt werden.
+# =====================================================================
+
+# --- Ziel / SSH ------------------------------------------------------
+TARGET_HOST="<IP-DER-BC250>"        # IP während der Installation (Live-ISO bzw. DHCP)
+TARGET_USER="root"                  # Live-ISO: root, danach: $CONSOLE_USER
+SSH_PUBKEY_FILE="$HOME/.ssh/id_ed25519.pub"
+
+# --- System ----------------------------------------------------------
+HOSTNAME="bc250-konsole"
+CONSOLE_USER="gamer"                # Autologin-User (kein Passwort-Login per SSH)
+TIMEZONE="Europe/Vienna"
+LOCALE="de_AT.UTF-8"
+KEYMAP="de-latin1-nodeadkeys"
+TARGET_DISK="<z.B. /dev/nvme0n1>"   # WIRD GELÖSCHT – vor Phase 1 bestätigen!
+
+# --- Netzwerk: statisch, DHCP als Rückfall ---------------------------
+NET_IFACE="auto"                    # auto = erstes kabelgebundenes Interface
+STATIC_IP="<192.168.1.50>/24"       # außerhalb des DHCP-Pools des Routers!
+STATIC_GW="<192.168.1.1>"
+STATIC_DNS="<192.168.1.1> 1.1.1.1"
+FALLBACK_WAIT_S=20                  # so lange nach Boot auf Gateway warten
+
+# --- Kernel ----------------------------------------------------------
+KERNEL_PKGBASE="linux-bc250"
+KERNEL_FALLBACK="linux"             # Stock-Kernel bleibt als Notfall-Booteintrag
+CU_MODE=40                          # 24 (Werk) | 36 (PS5-Layout) | 40 (alles)
+ENABLE_8CORE=1                      # SMU-Mask 0xFF (flüchtig, per Service)
+# Eigene WGP-Abschaltung NUR nach Health-Test und mit physischem Zugang zum Strom.
+# Format duggasco: SE.SH.WGP, mehrere mit Komma (TODO Claude Code: Listenformat prüfen)
+DISABLE_CU=""
+CU_CUSTOM_OK=0                      # 1 = DISABLE_CU wird angewendet
+CU_GUARD_CONFIRM_S=120              # so lange muss die SMU nach Boot antworten
+
+# --- Kyty ------------------------------------------------------------
+KYTY_REPO="superkeka/KytyPS5-Native"
+KYTY_DIR="/opt/kyty"
+GAMES_DIR="/home/${CONSOLE_USER}/games/ps5"   # Spiele als Ordner: <Name>.ps5/
+
+# --- Thermik / OC-Profile (GPU, mit 40 CU) ---------------------------
+# Format: "MAX_EDGE_TEMP_BEIM_START:MHZ:MV"
+# Referenz duggasco: 40 CU @ 2 GHz ≈ 181 W / 96 °C → empfohlen 1500 MHz @ 900 mV
+OC_PROFILES=(
+  "50:1800:1000"    # kalt  (< 50 °C beim Spielstart)
+  "65:1650:950"     # normal
+  "999:1500:900"    # warm  (sicherer Default)
+)
+SMU_TEMP_LIMIT=85         # Hardware-Throttle-Grenze CPU+GPU (bc250_smu_oc -t)
+EMERGENCY_TEMP=95         # Watchdog beendet das Spiel ab dieser Temperatur
+EMERGENCY_HOLD_S=5
+
+# Governor im Menü/Leerlauf (Kyty läuft OHNE Governor)
+GOVERNOR_SERVICE="cyan-skillfish-governor-smu"
+
+# --- Phase 8b: Bedienung & Datenaustausch ----------------------------
+GAMES_ROOT="/home/${CONSOLE_USER}/games"   # ES-DE ROMDirectory (ps5, ps4, switch, …)
+INBOX_DIR="/home/${CONSOLE_USER}/eingang"  # fPKG / fertige <Name>.ps5-Ordner
+BIOS_DIR="/home/${CONSOLE_USER}/bios"      # Keys/Firmware/BIOS aus EIGENEN Geräten
+SMB_PASSWORD="<samba-passwort>"
+WEBPANEL_PORT=8080
+WEBPANEL_TOKEN="<langes-zufallstoken>"     # z.B. openssl rand -hex 16
+OC_MODE_DEFAULT="auto"                     # auto | quiet | max
+# Entpacker für fPKG – leer lassen, bis ein Tool verifiziert ist (TODO Claude Code).
+# Platzhalter: %IN% = .pkg-Datei, %OUT% = Zielordner <Name>.ps5
+PKG_EXTRACT_CMD=""
+
+# --- Phase 8c: weitere Emulatoren (1 = installieren) -----------------
+EMU_PS4_SHADPS4=1
+EMU_SWITCH_EDEN=1
+EMU_SWITCH2_EGLANTINE=0      # sehr experimentell
+EMU_XBOX_XEMU=1
+EMU_XBOX360_XENIA=1          # Linux-Build experimentell, CPU-lastig
+EMU_PS3_RPCS3=1
+EMU_PS2_PCSX2=1
+
+# --- Phase 8d: Leistungsanzeige & Bildratenbegrenzer -----------------
+HUD_DEFAULT="aus"            # aus | kompakt | voll
+FPS_LIMIT_DEFAULT=0          # 0 = aus, sonst 30 | 40 | 60

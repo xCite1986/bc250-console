@@ -1,0 +1,5 @@
+# persönliche Konfiguration (Passwörter, Token, IPs)
+config/bc250.conf
+# lokale Notizen / Logs
+*.log
+docs/PROGRESS.local.md
